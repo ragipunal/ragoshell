@@ -32,6 +32,12 @@ namespace RagoShell
         /// Replaces typographic curly quotes (‘ ’ ‚ ‛ -> ' and “ ” „ ‟ -> ") with ASCII quotes.
         QString normalizeSmartQuotes(const QString &value);
 
+        /// macOS key semantics: true when a key press with this text and these modifiers is typing,
+        /// not a shortcut. Option (Qt::AltModifier) and Shift choose the character ({ [ ] # $ on
+        /// Turkish/German layouts); Command (Qt::ControlModifier) or Control (Qt::MetaModifier) make it
+        /// a shortcut. Used to claim QEvent::ShortcutOverride in the code editor.
+        bool isMacTypedCharacter(const QString &text, Qt::KeyboardModifiers modifiers) noexcept;
+
         template<typename Type>
         inline Type item(const QModelIndex &index)
         {

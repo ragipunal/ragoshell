@@ -189,6 +189,7 @@ Item {
         }
     }
     // Alt+1..9 (Win/Linux) and Cmd+1..9 (macOS): jump directly to tab N.
+    // Not Option+1..9 on macOS: Option types { [ ] # $ there (docs/MacOptionKeyInput.md).
     Instantiator {
         model: 9
         Shortcut {
@@ -196,7 +197,7 @@ Item {
             required property int index
             enabled: shortcutsHost.wsEnabled
             sequences: shortcutsHost.app.isMac
-                       ? ["Ctrl+" + (index + 1), "Alt+" + (index + 1)]
+                       ? ["Ctrl+" + (index + 1)]
                        : ["Alt+" + (index + 1)]
             onActivated: {
                 if (jumpShortcut.index < shortcutsHost.app.tabs.count)

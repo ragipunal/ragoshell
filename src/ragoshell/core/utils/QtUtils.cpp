@@ -69,5 +69,12 @@ namespace RagoShell
             return out;
         }
 
+        bool isMacTypedCharacter(const QString &text, Qt::KeyboardModifiers modifiers) noexcept
+        {
+            if (text.isEmpty() || !text.at(0).isPrint())
+                return false;
+            return !(modifiers & (Qt::ControlModifier | Qt::MetaModifier));
+        }
+
     }
 }

@@ -116,3 +116,27 @@ TEST(QtUtilsSmartQuotes, NormalizesAllCurlySingleAndDoubleQuotesWhilePreservingO
     EXPECT_FALSE(QtUtils::containsSmartQuotes(nonQuotes));
     EXPECT_EQ(QtUtils::normalizeSmartQuotes(nonQuotes), nonQuotes);
 }
+
+TEST(QtUtilsMacTypedCharacter, OptionAndShiftTypeCommandAndControlAreShortcuts)
+{
+    // Turkish Q: Option+7/8/9/0 -> { [ ] }, Option+3/4 -> # $; Shift+8 -> (
+    for (const char *ch : {"{", "[", "]", "}", "#", "$", "@", "|", "\\"})
+        EXPECT_TRUE(QtUtils::isMacTypedCharacter(QString::fromLatin1(ch), Qt::AltModifier)) << ch;
+    EXPECT_TRUE(QtUtils::isMacTypedCharacter(QStringLiteral("{"), Qt::AltModifier | Qt::ShiftModifier));
+    EXPECT_TRUE(QtUtils::isMacTypedCharacter(QStringLiteral("("), Qt::ShiftModifier));
+    EXPECT_TRUE(QtUtils::isMacTypedCharacter(QStringLiteral("a"), Qt::NoModifier));
+    EXPECT_TRUE(QtUtils::isMacTypedCharacter(QString::fromUtf16(u"ğ"), Qt::NoModifier));
+    EXPECT_TRUE(QtUtils::isMacTypedCharacter(QStringLiteral("5"), Qt::KeypadModifier));
+
+    // Command (Qt::ControlModifier) and Control (Qt::MetaModifier) stay shortcuts.
+    EXPECT_FALSE(QtUtils::isMacTypedCharacter(QStringLiteral("1"), Qt::ControlModifier));
+    EXPECT_FALSE(QtUtils::isMacTypedCharacter(QStringLiteral("s"), Qt::ControlModifier));
+    EXPECT_FALSE(QtUtils::isMacTypedCharacter(QStringLiteral("["), Qt::ControlModifier | Qt::AltModifier));
+    EXPECT_FALSE(QtUtils::isMacTypedCharacter(QStringLiteral(" "), Qt::MetaModifier));
+
+    // No text or control characters (Esc, Tab, Return, arrows) are never typing.
+    EXPECT_FALSE(QtUtils::isMacTypedCharacter(QString(), Qt::AltModifier));
+    EXPECT_FALSE(QtUtils::isMacTypedCharacter(QStringLiteral("\x1b"), Qt::NoModifier));
+    EXPECT_FALSE(QtUtils::isMacTypedCharacter(QStringLiteral("\t"), Qt::NoModifier));
+    EXPECT_FALSE(QtUtils::isMacTypedCharacter(QStringLiteral("\r"), Qt::NoModifier));
+}

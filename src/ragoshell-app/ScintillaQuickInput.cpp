@@ -35,6 +35,24 @@ namespace
     }
 }
 
+bool ScintillaQuickItem::event(QEvent *event)
+{
+#if defined(Q_OS_MACOS)
+    // Option composes characters on macOS ({ [ ] # $ on Turkish/German layouts). Claim those
+    // keys before an application Shortcut such as Alt+Shift+1 can take them; the key then
+    // arrives as a KeyPress and keyPressEvent inserts it. Command/Control keys stay shortcuts.
+    // See docs/MacOptionKeyInput.md.
+    if (event->type() == QEvent::ShortcutOverride && !isReadOnly()) {
+        auto *ke = static_cast<QKeyEvent *>(event);
+        if (RagoShell::QtUtils::isMacTypedCharacter(ke->text(), ke->modifiers())) {
+            event->accept();
+            return true;
+        }
+    }
+#endif
+    return QQuickPaintedItem::event(event);
+}
+
 void ScintillaQuickItem::keyPressEvent(QKeyEvent *event)
 {
     const Qt::KeyboardModifiers mods = event->modifiers();
@@ -76,9 +94,15 @@ void ScintillaQuickItem::keyPressEvent(QKeyEvent *event)
         return;
     }
 
-    // Format JSON/JS: Alt+Shift+F or Ctrl+Shift+I
+    // Format JSON/JS: Alt+Shift+F or Ctrl+Shift+I. On macOS Option+Shift+F types a character
+    // on many layouts, so there it formats only when the key produces no text (Cmd+Shift+I does).
+#if defined(Q_OS_MACOS)
+    const bool altShiftFormats = !RagoShell::QtUtils::isMacTypedCharacter(event->text(), mods);
+#else
+    const bool altShiftFormats = true;
+#endif
     if (!isReadOnly() &&
-        ((alt && shift && event->key() == Qt::Key_F) ||
+        ((altShiftFormats && alt && shift && event->key() == Qt::Key_F) ||
          (ctrl && shift && event->key() == Qt::Key_I))) {
         emit formatRequested();
         event->accept();
