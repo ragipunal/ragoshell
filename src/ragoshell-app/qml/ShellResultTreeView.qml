@@ -421,19 +421,25 @@ Rectangle {
                             return
                         }
                         if (mouse.button === Qt.LeftButton &&
-                            (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) === 0) {
+                            (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) === 0 &&
+                            treeDelegate.hasChildren) {
                             var arrowBound = treeDelegate.padding + treeDelegate.depth * treeDelegate.indentation + 24
-                            if (treeDelegate.column === 0 && treeDelegate.hasChildren &&
-                                (mouse.x < arrowBound || Platform.isMobile)) {
+                            if (treeDelegate.depth > 0 ||
+                                (treeDelegate.column === 0 && (mouse.x < arrowBound || Platform.isMobile))) {
                                 treeView.toggleExpanded(treeDelegate.row)
                             }
                         }
                     }
                     onDoubleClicked: function(mouse) {
-                        if (mouse.button !== Qt.LeftButton)
+                        if (mouse.button !== Qt.LeftButton ||
+                            (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) !== 0)
                             return
                         if (treeDelegate.hasChildren) {
-                            treeView.toggleExpanded(treeDelegate.row)
+                            var arrowBound = treeDelegate.padding + treeDelegate.depth * treeDelegate.indentation + 24
+                            var singleClickToggles = treeDelegate.depth > 0 ||
+                                                     (treeDelegate.column === 0 && (mouse.x < arrowBound || Platform.isMobile))
+                            if (!singleClickToggles)
+                                treeView.toggleExpanded(treeDelegate.row)
                         } else if (treeDelegate.column === 1 && treeDelegate.canInlineEdit) {
                             treeContainer.page.startInPlaceEdit(treeDelegate.docIdx, treeDelegate.fPath,
                                                   treeDelegate.tName, treeDelegate.rawVal)

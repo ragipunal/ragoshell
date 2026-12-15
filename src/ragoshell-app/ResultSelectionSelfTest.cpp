@@ -11,6 +11,7 @@
 #include <QQuickWindow>
 #include <QVariantList>
 
+#include <bsoncxx/builder/basic/array.hpp>
 #include <bsoncxx/builder/basic/document.hpp>
 #include <bsoncxx/builder/basic/kvp.hpp>
 
@@ -141,8 +142,9 @@ int RagoShell::runResultSelectionSelfTest(QQmlApplicationEngine *engine)
     ShellController ctl(nullptr, QStringLiteral("news"));
     ctl.setViewMode(0);
 
-    // Build 10 BSON documents with nested child objects so hasChildren is true in TreeView.
+    // Build 10 BSON documents with nested child objects and arrays so hasChildren is true in TreeView.
     using bsoncxx::builder::basic::kvp;
+    using bsoncxx::builder::basic::sub_array;
     using bsoncxx::builder::basic::sub_document;
     std::vector<MongoDocumentPtr> docs;
     docs.reserve(10);
@@ -152,6 +154,12 @@ int RagoShell::runResultSelectionSelfTest(QQmlApplicationEngine *engine)
         d.append(kvp("url", QStringLiteral("https://example.org/item-%1").arg(i).toStdString()));
         d.append(kvp("meta", [i](sub_document sub) {
             sub.append(kvp("rank", i));
+            sub.append(kvp("extra", [](sub_document extraSub) {
+                extraSub.append(kvp("active", true));
+            }));
+        }));
+        d.append(kvp("urls", [i](sub_array arr) {
+            arr.append(QStringLiteral("https://example.org/item-%1").arg(i).toStdString());
         }));
         docs.push_back(std::make_shared<MongoDocument>(d.extract()));
     }
@@ -300,6 +308,60 @@ int RagoShell::runResultSelectionSelfTest(QQmlApplicationEngine *engine)
     check("TreeView: Ctrl+A selects all 10 documents",
           selectedIndices(pageItem).size() == 10,
           formatIndices(selectedIndices(pageItem)));
+
+    // ---- 1b. Nested BSON object & array first-click expansion --------------
+    // Clicking top-level doc 0 chevron -> nested 'meta' chevron -> deeper 'extra' key -> 'urls' array.
+    QQuickItem *doc0 = cellAt(treeView, 0, 0);
+    check("TreeView: row 0 delegate materialized for expansion test", doc0 != nullptr);
+    if (doc0) {
+        sendClick(window, doc0, QPointF(14, doc0->height() * 0.5), Qt::LeftButton, Qt::NoModifier, ts);
+        polishView(window, treeView);
+        check("TreeView: top-level doc 0 expands on first click",
+              isRowExpanded(treeView, 0) && treeView->property("rows").toInt() == 14,
+              QStringLiteral("rows=%1").arg(treeView->property("rows").toInt()));
+
+        // Row 3 is 'meta' (depth 1). Click its chevron (x = 32).
+        QQuickItem *metaRow = cellAt(treeView, 0, 3);
+        check("TreeView: nested 'meta' row materialized", metaRow != nullptr);
+        if (metaRow) {
+            sendClick(window, metaRow, QPointF(32, metaRow->height() * 0.5), Qt::LeftButton, Qt::NoModifier, ts);
+            polishView(window, treeView);
+            check("TreeView: nested 'meta' expands on first click",
+                  isRowExpanded(treeView, 3) && treeView->property("rows").toInt() == 16,
+                  QStringLiteral("rows=%1").arg(treeView->property("rows").toInt()));
+
+            // Row 5 is 'extra' (depth 2). Click its key text outside the arrow zone (x = 95).
+            QQuickItem *extraRow = cellAt(treeView, 0, 5);
+            check("TreeView: deeper nested 'extra' row materialized", extraRow != nullptr);
+            if (extraRow) {
+                sendClick(window, extraRow, QPointF(95, extraRow->height() * 0.5), Qt::LeftButton, Qt::NoModifier, ts);
+                polishView(window, treeView);
+                check("TreeView: deeper nested 'extra' expands on first click",
+                      isRowExpanded(treeView, 5) && treeView->property("rows").toInt() == 17,
+                      QStringLiteral("rows=%1").arg(treeView->property("rows").toInt()));
+            }
+
+            // Row 7 is 'urls' (depth 1, array). First click expands, second spaced click collapses.
+            QQuickItem *urlsRow = cellAt(treeView, 0, 7);
+            check("TreeView: nested 'urls' array row materialized", urlsRow != nullptr);
+            if (urlsRow) {
+                sendClick(window, urlsRow, QPointF(32, urlsRow->height() * 0.5), Qt::LeftButton, Qt::NoModifier, ts);
+                polishView(window, treeView);
+                check("TreeView: nested 'urls' array expands on first click",
+                      isRowExpanded(treeView, 7) && treeView->property("rows").toInt() == 18,
+                      QStringLiteral("rows=%1").arg(treeView->property("rows").toInt()));
+
+                urlsRow = cellAt(treeView, 0, 7);
+                if (urlsRow) {
+                    sendClick(window, urlsRow, QPointF(32, urlsRow->height() * 0.5), Qt::LeftButton, Qt::NoModifier, ts);
+                    polishView(window, treeView);
+                    check("TreeView: nested 'urls' array collapses on subsequent click",
+                          !isRowExpanded(treeView, 7) && treeView->property("rows").toInt() == 17,
+                          QStringLiteral("rows=%1").arg(treeView->property("rows").toInt()));
+                }
+            }
+        }
+    }
 
     // ---- 2. TableView multi-selection --------------------------------------
     ctl.setViewMode(1);

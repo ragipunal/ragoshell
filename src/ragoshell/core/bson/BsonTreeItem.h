@@ -18,6 +18,8 @@ namespace RagoShell
         QString _value;
         bsoncxx::type _type = bsoncxx::type::k_null;
         bsoncxx::binary_sub_type _binType = bsoncxx::binary_sub_type::k_binary;
+        bool _hasChildren = false;
+        bool _fetched = false;
     };
 
     class BsonTreeItem : public QObject
@@ -66,6 +68,12 @@ namespace RagoShell
 
         bsoncxx::binary_sub_type binType() const;
         void setBinType(bsoncxx::binary_sub_type type);
+
+        bool hasChildren() const;
+        void setHasChildren(bool hasChildren);
+
+        bool isFetched() const;
+        void setFetched(bool fetched);
 
     protected:
         std::unique_ptr<const bsoncxx::document::value> _ownedRoot;

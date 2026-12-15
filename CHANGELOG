@@ -1,6 +1,14 @@
 RagoShell changelog
 ===================
 
+RagoShell 2.1.4
+---------------
+- Fix nested BSON objects and arrays in the result Tree view requiring a second click to expand:
+  `BsonTreeModel::fetchMore()` now emits `beginInsertRows`/`endInsertRows` so Qt Quick `TreeView`
+  materializes lazy-loaded child rows on the first click, empty `{}`/`[]` containers no longer report
+  expandable children, and single-clicking a nested expandable row or chevron opens it immediately
+  without fast double-clicks collapsing it back
+
 RagoShell 2.1.3
 ---------------
 - Fix typing Option-composed characters in the query editor on macOS (`{ [ ] # $` on the Turkish Q layout and

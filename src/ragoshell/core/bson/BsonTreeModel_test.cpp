@@ -9,6 +9,8 @@
 #include <bsoncxx/json.hpp>
 #include <bsoncxx/types.hpp>
 #include <chrono>
+#include <tuple>
+#include <vector>
 
 using namespace RagoShell;
 
@@ -226,4 +228,100 @@ TEST(bson_tree_model_tests, builds_fifty_megabyte_batch_zero_copy_without_blocki
     const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - t0).count();
     EXPECT_LT(elapsedMs, 1000);
+}
+
+TEST(bson_tree_model_tests, fetch_more_emits_row_insertion_signals_and_handles_empty_containers)
+{
+    const std::string json =
+        R"({"_id":"dunyabulteni.net",)"
+        R"("alexa":{"rank":100,"country":"TR","delta":5,"reach":12},)"
+        R"("incDomains":[{"name":"example.com","extra":{"active":true}}],)"
+        R"("urls":["https://www.dunyabulteni.net/"],)"
+        R"("emptyObj":{},)"
+        R"("emptyArr":[]})";
+
+    std::vector<bsoncxx::document::value> rawDocs;
+    rawDocs.push_back(bsoncxx::from_json(json));
+    const auto docs = MongoDocument::fromBsonObj(rawDocs);
+
+    BsonTreeModel model(docs);
+    ASSERT_EQ(model.rowCount(), 1);
+    const QModelIndex docIdx = model.index(0, 0);
+    ASSERT_EQ(model.rowCount(docIdx), 6);
+    EXPECT_FALSE(model.canFetchMore(docIdx));
+
+    // Empty object and empty array must not report expandable children or pending fetchMore.
+    const QModelIndex emptyObjIdx = model.index(4, 0, docIdx);
+    EXPECT_FALSE(model.hasChildren(emptyObjIdx));
+    EXPECT_FALSE(model.canFetchMore(emptyObjIdx));
+    EXPECT_FALSE(model.data(emptyObjIdx, BsonTreeModel::BsonHasChildrenRole).toBool());
+
+    const QModelIndex emptyArrIdx = model.index(5, 0, docIdx);
+    EXPECT_FALSE(model.hasChildren(emptyArrIdx));
+    EXPECT_FALSE(model.canFetchMore(emptyArrIdx));
+    EXPECT_FALSE(model.data(emptyArrIdx, BsonTreeModel::BsonHasChildrenRole).toBool());
+
+    std::vector<std::tuple<QModelIndex, int, int>> aboutToInsert;
+    std::vector<std::tuple<QModelIndex, int, int>> inserted;
+    QObject::connect(&model, &QAbstractItemModel::rowsAboutToBeInserted,
+                     [&](const QModelIndex &parent, int first, int last) {
+                         aboutToInsert.emplace_back(parent, first, last);
+                     });
+    QObject::connect(&model, &QAbstractItemModel::rowsInserted,
+                     [&](const QModelIndex &parent, int first, int last) {
+                         inserted.emplace_back(parent, first, last);
+                     });
+
+    // 1. Nested object ('alexa', 4 fields)
+    const QModelIndex alexaIdx = model.index(1, 0, docIdx);
+    ASSERT_TRUE(model.hasChildren(alexaIdx));
+    ASSERT_TRUE(model.canFetchMore(alexaIdx));
+    model.fetchMore(alexaIdx);
+    ASSERT_EQ(aboutToInsert.size(), 1u);
+    ASSERT_EQ(inserted.size(), 1u);
+    EXPECT_EQ(std::get<0>(aboutToInsert[0]), alexaIdx);
+    EXPECT_EQ(std::get<1>(aboutToInsert[0]), 0);
+    EXPECT_EQ(std::get<2>(aboutToInsert[0]), 3);
+    EXPECT_EQ(std::get<0>(inserted[0]), alexaIdx);
+    EXPECT_EQ(std::get<1>(inserted[0]), 0);
+    EXPECT_EQ(std::get<2>(inserted[0]), 3);
+    EXPECT_EQ(model.rowCount(alexaIdx), 4);
+    EXPECT_FALSE(model.canFetchMore(alexaIdx));
+
+    // Calling fetchMore again must be a no-op
+    model.fetchMore(alexaIdx);
+    EXPECT_EQ(inserted.size(), 1u);
+    EXPECT_EQ(model.rowCount(alexaIdx), 4);
+
+    // 2. Nested array ('urls', 1 scalar element)
+    const QModelIndex urlsIdx = model.index(3, 0, docIdx);
+    ASSERT_TRUE(model.hasChildren(urlsIdx));
+    ASSERT_TRUE(model.canFetchMore(urlsIdx));
+    model.fetchMore(urlsIdx);
+    ASSERT_EQ(inserted.size(), 2u);
+    EXPECT_EQ(std::get<0>(inserted[1]), urlsIdx);
+    EXPECT_EQ(std::get<1>(inserted[1]), 0);
+    EXPECT_EQ(std::get<2>(inserted[1]), 0);
+    EXPECT_EQ(model.rowCount(urlsIdx), 1);
+    EXPECT_FALSE(model.canFetchMore(urlsIdx));
+    const QModelIndex url0Idx = model.index(0, 0, urlsIdx);
+    EXPECT_EQ(model.data(url0Idx, BsonTreeModel::BsonKeyRole).toString(), QStringLiteral("[0]"));
+    EXPECT_EQ(model.data(url0Idx, BsonTreeModel::BsonFieldPathRole).toString(), QStringLiteral("urls.0"));
+
+    // 3. Deeper nested object inside array element ('incDomains[0].extra')
+    const QModelIndex incIdx = model.index(2, 0, docIdx);
+    ASSERT_TRUE(model.canFetchMore(incIdx));
+    model.fetchMore(incIdx);
+    ASSERT_EQ(model.rowCount(incIdx), 1);
+    const QModelIndex inc0Idx = model.index(0, 0, incIdx);
+    ASSERT_TRUE(model.canFetchMore(inc0Idx));
+    model.fetchMore(inc0Idx);
+    ASSERT_EQ(model.rowCount(inc0Idx), 2);
+    const QModelIndex extraIdx = model.index(1, 0, inc0Idx);
+    ASSERT_TRUE(model.canFetchMore(extraIdx));
+    model.fetchMore(extraIdx);
+    ASSERT_EQ(model.rowCount(extraIdx), 1);
+    const QModelIndex activeIdx = model.index(0, 0, extraIdx);
+    EXPECT_EQ(model.data(activeIdx, BsonTreeModel::BsonFieldPathRole).toString(),
+              QStringLiteral("incDomains.0.extra.active"));
 }

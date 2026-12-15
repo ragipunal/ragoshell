@@ -163,6 +163,26 @@ namespace RagoShell
         _fields._binType = type;
     }
 
+    bool BsonTreeItem::hasChildren() const
+    {
+        return _fields._hasChildren;
+    }
+
+    void BsonTreeItem::setHasChildren(bool hasChildren)
+    {
+        _fields._hasChildren = hasChildren;
+    }
+
+    bool BsonTreeItem::isFetched() const
+    {
+        return _fields._fetched;
+    }
+
+    void BsonTreeItem::setFetched(bool fetched)
+    {
+        _fields._fetched = fetched;
+    }
+
     void BsonTreeItem::removeChild(BsonTreeItem *item)
     {
         _items.erase(std::remove_if(_items.begin(), _items.end(), removeIfFound(item)), _items.end());

@@ -46,10 +46,14 @@ namespace
                         std::distance(element.get_array().value.begin(),
                                       element.get_array().value.end()));
                     childItemInner->setValue(arrayValue(itemsCount));
+                    childItemInner->setHasChildren(itemsCount > 0);
+                    childItemInner->setFetched(itemsCount == 0);
                 }
                 else if (BsonUtils::isDocument(element)) {
                     int count = BsonUtils::elementsCount(element.get_document().view());
                     childItemInner->setValue(objectValue(count));
+                    childItemInner->setHasChildren(count > 0);
+                    childItemInner->setFetched(count == 0);
                 }
                 else {
                     // Cap in-memory BsonTreeItem string copies at 16 KB so multi-MB OCR/HTML
@@ -63,6 +67,8 @@ namespace
                         AppRegistry::instance().settingsManager()->timeZone(),
                         kMaxTreeItemStringBytes);
                     childItemInner->setValue(QtUtils::toQString(result));
+                    childItemInner->setHasChildren(false);
+                    childItemInner->setFetched(true);
                 }
                 childItemInner->setType(element.type());
                 if (element.type() == bsoncxx::type::k_binary) {
@@ -103,8 +109,12 @@ namespace RagoShell
                 child->setValue(objectValue(count));
                 child->setType(bsoncxx::type::k_document);
             }
+            child->setHasChildren(count > 0);
+            child->setFetched(true);
             _root->addChild(child);
         }
+        _root->setHasChildren(!_documents.empty());
+        _root->setFetched(true);
     }
 
     BsonTreeModel::~BsonTreeModel()
@@ -116,40 +126,53 @@ namespace RagoShell
 
     void BsonTreeModel::fetchMore(const QModelIndex &parent)
     {
+        if (!parent.isValid() || parent.column() != 0)
+            return;
+
         BsonTreeItem *node = QtUtils::item<BsonTreeItem*>(parent);
-        if (node) {
-            bsoncxx::document::element elem = BsonUtils::indexOf(node->root(), parent.row());
-            if (elem && BsonUtils::isDocument(elem.type())) {
-                // Array and document BSON bodies share the same layout;
-                // a document::view over the array body reads array elements
-                // with their numeric keys.
-                const bsoncxx::document::view docView =
-                    elem.type() == bsoncxx::type::k_array
-                        ? bsoncxx::document::view(elem.get_array().value.data(),
-                                                  elem.get_array().value.length())
-                        : elem.get_document().view();
-                parseDocument(node, docView, elem.type() == bsoncxx::type::k_array);
-            }            
+        if (!node || node->isFetched() || node->childrenCount() > 0)
+            return;
+
+        node->setFetched(true);
+        bsoncxx::document::element elem = BsonUtils::indexOf(node->root(), parent.row());
+        if (elem && BsonUtils::isDocument(elem.type())) {
+            const bool isArr = (elem.type() == bsoncxx::type::k_array);
+            // Array and document BSON bodies share the same layout;
+            // a document::view over the array body reads array elements
+            // with their numeric keys.
+            const bsoncxx::document::view docView = isArr
+                ? bsoncxx::document::view(elem.get_array().value.data(),
+                                          elem.get_array().value.length())
+                : elem.get_document().view();
+            const int childCount = BsonUtils::elementsCount(docView);
+            if (childCount > 0) {
+                beginInsertRows(parent, 0, childCount - 1);
+                parseDocument(node, docView, isArr);
+                endInsertRows();
+            } else {
+                node->setHasChildren(false);
+            }
+        } else {
+            node->setHasChildren(false);
         }
-        return BaseClass::fetchMore(parent);
     }
 
     bool BsonTreeModel::canFetchMore(const QModelIndex &parent) const
     {
-        BsonTreeItem *node = QtUtils::item<BsonTreeItem*>(parent);
-        if (node && !node->childrenCount()) {
-            return BsonUtils::isDocument(node->type());
-        }
-        return false;
+        if (!parent.isValid() || parent.column() != 0)
+            return false;
+        const BsonTreeItem *node = QtUtils::item<BsonTreeItem*>(parent);
+        return node && node->hasChildren() && !node->isFetched() && node->childrenCount() == 0;
     }
 
     bool BsonTreeModel::hasChildren(const QModelIndex &parent) const
     {
-        BsonTreeItem *node = QtUtils::item<BsonTreeItem*>(parent);
-        if (node) {
-            return BsonUtils::isDocument(node->type());
-        }
-        return true;
+        if (!parent.isValid())
+            return _root && _root->childrenCount() > 0;
+        if (parent.column() != 0)
+            return false;
+        const BsonTreeItem *node = QtUtils::item<BsonTreeItem*>(parent);
+        return node ? node->hasChildren() : false;
     }
 
     QString BsonTreeModel::bsonTypeName(BsonTreeItem *item)
@@ -275,7 +298,7 @@ namespace RagoShell
         }
         if (role == BsonRawValueRole)       return node->value();
         if (role == BsonTypeNameRole)       return bsonTypeName(node);
-        if (role == BsonHasChildrenRole)    return BsonUtils::isDocument(node->type());
+        if (role == BsonHasChildrenRole)    return node->hasChildren();
         if (role == BsonFieldPathRole)      return buildFieldPath(node);
         if (role == BsonDocIndexRole)       return documentIndexForItem(node);
         if (role == BsonEditableScalarRole) return isEditableScalarItem(node);
@@ -321,6 +344,9 @@ namespace RagoShell
 
     int BsonTreeModel::rowCount(const QModelIndex &parent) const
     {
+        if (parent.isValid() && parent.column() != 0)
+            return 0;
+
         const BsonTreeItem *parentItem = nullptr;
         if (parent.isValid())
             parentItem = QtUtils::item<BsonTreeItem*>(parent);
