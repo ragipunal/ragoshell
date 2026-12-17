@@ -875,6 +875,34 @@ jobs:
                 echo "::warning::sync-wasm-demo dispatch returned HTTP $demo_status / $demo_repo_status (ensure sync-wasm-demo.yml is on $GITEA_SYNC_REPO main)."
               fi
             fi
+
+            site_payload="$(TAG="$tag" node -e 'process.stdout.write(JSON.stringify({ ref: "main", inputs: { ref: "main", target_env: "production", tag: process.env.TAG } }))')"
+            site_status="$(curl --silent --show-error --proto '=https' --tlsv1.2 --config - \
+              -o "$dispatch_tmp/site-wf.out" -w '%{http_code}' \
+              -X POST "$host/api/v1/repos/$GITEA_SYNC_REPO/actions/workflows/sync-site.yml/dispatches" \
+              -H 'Content-Type: application/json' \
+              -d "$site_payload" <<EOF
+          header = "Authorization: token ${SYNC_TOKEN}"
+          EOF
+            )"
+            if [ "$site_status" = "204" ] || [ "$site_status" = "200" ]; then
+              echo "Triggered Gitea sync-site.yml workflow_dispatch successfully (HTTP $site_status)."
+            else
+              site_repo_payload="$(TAG="$tag" node -e 'process.stdout.write(JSON.stringify({ event_type: "site-published", client_payload: { tag: process.env.TAG, target_env: "production" } }))')"
+              site_repo_status="$(curl --silent --show-error --proto '=https' --tlsv1.2 --config - \
+                -o "$dispatch_tmp/site-repo.out" -w '%{http_code}' \
+                -X POST "$host/api/v1/repos/$GITEA_SYNC_REPO/dispatches" \
+                -H 'Content-Type: application/json' \
+                -d "$site_repo_payload" <<EOF
+          header = "Authorization: token ${SYNC_TOKEN}"
+          EOF
+              )"
+              if [ "$site_repo_status" = "204" ] || [ "$site_repo_status" = "200" ]; then
+                echo "Triggered Gitea site-published repository_dispatch successfully (HTTP $site_repo_status)."
+              else
+                echo "::warning::sync-site dispatch returned HTTP $site_status / $site_repo_status (ensure sync-site.yml is on $GITEA_SYNC_REPO main)."
+              fi
+            fi
             exit 0
           fi
 
