@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QUuid>
 
+#include "ragoshell/core/utils/AppPaths.h"
 #include "ragoshell/utils/KeyStore.h"
 
 using namespace RagoShell;
@@ -301,6 +302,24 @@ TEST(KeyStoreTest, the_file_value_can_be_forced_with_an_environment_variable)
     EXPECT_EQ(createPlatformKeyStore(), nullptr);
 }
 
+TEST(KeyStoreTest, temp_config_dir_disables_platform_store_unless_system_is_forced)
+{
+    QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    EXPECT_TRUE(isSystemTempConfigDir(tmp.path()));
+    EXPECT_TRUE(isSystemTempConfigDir(tmp.filePath(QStringLiteral("nested/nonexistent"))));
+    EXPECT_FALSE(isSystemTempConfigDir(QDir::homePath() + QStringLiteral("/.persistent-profile-check")));
+
+    EnvOverride cfg("RAGOSHELL_CONFIG_DIR", tmp.path().toUtf8().constData());
+    EnvOverride ks("RAGOSHELL_KEYSTORE", nullptr);
+    EXPECT_EQ(createPlatformKeyStore(), nullptr);
+
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    EnvOverride ksSystem("RAGOSHELL_KEYSTORE", "system");
+    EXPECT_NE(createPlatformKeyStore(), nullptr);
+#endif
+}
+
 TEST(KeyStoreTest, a_store_entry_that_is_not_a_key_is_never_overwritten)
 {
     QTemporaryDir dir;
@@ -321,7 +340,8 @@ TEST(KeyStoreTest, a_store_entry_that_is_not_a_key_is_never_overwritten)
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 TEST(KeyStoreTest, platform_key_store_round_trip)
 {
-    EnvOverride current("RAGOSHELL_KEYSTORE", nullptr);
+    const bool keepKeychain = productEnv("KEYSTORE").compare(QLatin1String("keychain"), Qt::CaseInsensitive) == 0;
+    EnvOverride current("RAGOSHELL_KEYSTORE", keepKeychain ? "keychain" : "system");
     const std::unique_ptr<KeyStore> store = createPlatformKeyStore();
     ASSERT_NE(store, nullptr);
     if (!store->isAvailable()) {
@@ -336,6 +356,17 @@ TEST(KeyStoreTest, platform_key_store_round_trip)
 #endif
 
     const QString account = QStringLiteral("unit-test-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    struct AccountCleanup
+    {
+        KeyStore *store;
+        QString account;
+        ~AccountCleanup()
+        {
+            if (store)
+                store->remove(account, nullptr);
+        }
+    } cleanup{store.get(), account};
+
     QString value, error;
     EXPECT_EQ(store->read(account, &value, &error), KeyStore::Result::NotFound);
 

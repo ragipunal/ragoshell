@@ -231,7 +231,12 @@ Android `.keystore` files on Android builds (`0700` directory, `0600` file), and
 directory on exit (`trap ... EXIT` / `finally`). Local CI runs never read,
 overwrite, or pollute the developer's `~/.ragoshell/` settings, macOS
 `login.keychain-db`, Linux Secret Service keyring, or Windows Credential
-Manager.
+Manager. Standalone `rago_unit_tests` runs also default to an isolated
+temporary config folder with `RAGOSHELL_KEYSTORE=file`, and
+`createPlatformKeyStore()` skips the OS credential store for temporary
+`RAGOSHELL_CONFIG_DIR` paths unless `RAGOSHELL_KEYSTORE=system` is set; on
+Windows, `.\ci\clean-wincred-test-keys.ps1` (`-Apply`) cleans up orphaned
+test entries left by older builds.
 
 ## Automated CI Workflows
 

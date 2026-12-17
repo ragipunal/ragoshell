@@ -12,7 +12,8 @@
 
 
 namespace RagoShell {
-    
+    class KeyStore;
+
     class RagoCrypt {    
         using LogAndSeverity = std::pair<std::string, RagoShell::LogSeverity>;
     public: 
@@ -39,6 +40,7 @@ namespace RagoShell {
         // Finds the key: in the OS key store (moving an old key file into it),
         // else in the key file, else makes a new key (see resolveEncryptionKey()).
         static void initKey();
+        static void initKey(KeyStore *store);
 
         static std::vector<LogAndSeverity> const& ragoCryptLogs() {
             return _ragoCryptLogs;

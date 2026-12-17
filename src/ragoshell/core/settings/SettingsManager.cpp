@@ -538,11 +538,16 @@ namespace RagoShell
      * ~/.ragoshell/ragoshell.json
      */
     SettingsManager::SettingsManager()
-        : SettingsManager(std::shared_ptr<KeyStore>(createPlatformKeyStore()))
+        : SettingsManager(std::shared_ptr<KeyStore>(createPlatformKeyStore()), true)
     {
     }
 
-    SettingsManager::SettingsManager(std::shared_ptr<KeyStore> keyStore) :
+    SettingsManager::SettingsManager(std::shared_ptr<KeyStore> keyStore)
+        : SettingsManager(std::move(keyStore), false)
+    {
+    }
+
+    SettingsManager::SettingsManager(std::shared_ptr<KeyStore> keyStore, bool shareKeyStoreWithCrypt) :
         _version(SchemaVersion),
         _uuidEncoding(DefaultEncoding),
         _timeZone(Utc),
@@ -561,7 +566,10 @@ namespace RagoShell
         if (!QDir().mkpath(configDirectory()))
             LOG_MSG("ERROR: Could not create settings path: " + configDirectory(), RagoShell::LogSeverity::Error);
 
-        RagoCrypt::initKey();
+        if (shareKeyStoreWithCrypt || !_keyStore)
+            RagoCrypt::initKey(_keyStore.get());
+        else
+            RagoCrypt::initKey();
         // What initKey() found or did (key store, key file); notify=false: log file only.
         for (const auto &entry : RagoCrypt::ragoCryptLogs())
             LOG_MSG(entry.first, entry.second, false);

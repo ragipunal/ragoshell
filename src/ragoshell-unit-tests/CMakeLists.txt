@@ -78,12 +78,14 @@ set(SOURCES_TEST
 )
 
 ### --- Setup rago_unit_tests exec. (code under test comes from rago-core)
-add_executable(rago_unit_tests ${SOURCES_TEST})
+add_executable(rago_unit_tests
+    ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp
+    ${SOURCES_TEST}
+)
 target_include_directories(rago_unit_tests PRIVATE ${CMAKE_HOME_DIRECTORY}/src)
 
 target_link_libraries(rago_unit_tests
     gtest
-    gtest_main
     rago-core
 )
 # The recorded results of the shell scripts (ShellCorpus_test.cpp)

@@ -36,8 +36,15 @@ namespace RagoShell
     };
 
     /// The store of this platform, or nullptr when there is none. RAGOSHELL_KEYSTORE=file
-    /// forces "no store" (headless runs, tests, portable setups).
+    /// forces "no store" (headless runs, tests, portable setups). When RAGOSHELL_CONFIG_DIR
+    /// points inside a system temporary directory (QDir::tempPath(), /tmp, /var/tmp) and
+    /// RAGOSHELL_KEYSTORE is unset, also returns nullptr so ephemeral test/repro folders do
+    /// not write permanent entries into the OS credential store; set RAGOSHELL_KEYSTORE=system
+    /// (or keychain on macOS) to opt in explicitly.
     std::unique_ptr<KeyStore> createPlatformKeyStore();
+
+    /// True when dirPath resides inside a system temporary directory.
+    bool isSystemTempConfigDir(const QString &dirPath);
 
     /// A file holding AES-256-GCM-sealed entries keyed by an Argon2id-derived
     /// passphrase key (docs/WebStorage.md §2). Platform-neutral — the WASM

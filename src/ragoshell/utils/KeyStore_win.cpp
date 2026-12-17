@@ -16,6 +16,8 @@ namespace RagoShell
     {
         QString winError(DWORD code)
         {
+            if (code == ERROR_NOT_ENOUGH_MEMORY)
+                return QStringLiteral("Windows error %1 (Windows Credential Manager quota reached)").arg(code);
             return QStringLiteral("Windows error %1").arg(code);
         }
 

@@ -1,6 +1,16 @@
 RagoShell changelog
 ===================
 
+RagoShell 2.1.5
+---------------
+- Prevent local test runs and temporary `RAGOSHELL_CONFIG_DIR` directories from leaking hashed entries into
+  Windows Credential Manager, macOS Keychain, and Linux Secret Service: `rago_unit_tests` now runs against an
+  isolated temporary settings folder with `RAGOSHELL_KEYSTORE=file` by default, `createPlatformKeyStore()`
+  keeps keys in files for temporary `RAGOSHELL_CONFIG_DIR` folders unless `RAGOSHELL_KEYSTORE=system` is set,
+  `SettingsManager` shares its injected or platform `KeyStore` cleanly with `RagoCrypt`, Windows Credential
+  Manager quota errors (`ERROR_NOT_ENOUGH_MEMORY`) report a clear message, and `ci/clean-wincred-test-keys.ps1`
+  cleans up orphaned test entries from earlier runs
+
 RagoShell 2.1.4
 ---------------
 - Fix nested BSON objects and arrays in the result Tree view requiring a second click to expand:

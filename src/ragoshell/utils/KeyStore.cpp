@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRandomGenerator>
+#include <QStringList>
 #include <QTextStream>
 
 #include "ragoshell/core/utils/WasmPersist.h"
@@ -28,9 +29,45 @@ namespace RagoShell
 
     namespace
     {
+        QString canonicalOrCleanPath(const QString &rawPath)
+        {
+            const QString trimmed = rawPath.trimmed();
+            if (trimmed.isEmpty())
+                return QString();
+            QString clean = QDir::cleanPath(QDir(trimmed).absolutePath());
+            QString cur = clean;
+            QStringList tail;
+            while (!cur.isEmpty() && !QFileInfo::exists(cur)) {
+                const QFileInfo fi(cur);
+                const QString parent = QDir::cleanPath(fi.path());
+                if (parent == cur)
+                    break;
+                tail.prepend(fi.fileName());
+                cur = parent;
+            }
+            if (!cur.isEmpty() && QFileInfo::exists(cur)) {
+                const QString canon = QFileInfo(cur).canonicalFilePath();
+                if (!canon.isEmpty())
+                    cur = QDir::cleanPath(canon);
+            }
+            for (const QString &part : tail) {
+                if (!part.isEmpty())
+                    cur = QDir::cleanPath(cur + QLatin1Char('/') + part);
+            }
+            while (cur.size() > 1 && cur.endsWith(QLatin1Char('/'))) {
+                if (cur.size() == 3 && cur[1] == QLatin1Char(':'))
+                    break;
+                cur.chop(1);
+            }
+            return cur;
+        }
+
         std::unique_ptr<KeyStore> createStore(const char *service)
         {
-            if (productEnv("KEYSTORE").compare(QLatin1String("file"), Qt::CaseInsensitive) == 0)
+            const QString mode = productEnv("KEYSTORE").trimmed();
+            if (mode.compare(QLatin1String("file"), Qt::CaseInsensitive) == 0)
+                return nullptr;
+            if (mode.isEmpty() && appDataDirOverridden() && isSystemTempConfigDir(appDataDir()))
                 return nullptr;
             const QString name = QString::fromUtf8(service);
 #if defined(Q_OS_WIN)
@@ -59,6 +96,35 @@ namespace RagoShell
                 QDir::cleanPath(appDataDir).toUtf8(), QCryptographicHash::Sha1);
             return prefix + QStringLiteral("-key-") + QString::fromLatin1(hash.toHex().left(12));
         }
+    }
+
+    bool isSystemTempConfigDir(const QString &dirPath)
+    {
+        const QString normDir = canonicalOrCleanPath(dirPath);
+        if (normDir.isEmpty())
+            return false;
+
+        QStringList candidates{QDir::tempPath()};
+#ifdef Q_OS_UNIX
+        candidates << QStringLiteral("/tmp") << QStringLiteral("/var/tmp");
+#endif
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+        constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+        for (const QString &candidate : candidates) {
+            QString root = canonicalOrCleanPath(candidate);
+            while (root.size() > 1 && root.endsWith(QLatin1Char('/')))
+                root.chop(1);
+            if (root.isEmpty() || root == QLatin1String("/"))
+                continue;
+            if (root.size() <= 3 && root.endsWith(QLatin1Char(':')))
+                continue;
+            if (normDir.compare(root, cs) == 0 || normDir.startsWith(root + QLatin1Char('/'), cs))
+                return true;
+        }
+        return false;
     }
 
     std::unique_ptr<KeyStore> createPlatformKeyStore()

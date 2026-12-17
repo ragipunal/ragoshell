@@ -313,6 +313,7 @@ namespace RagoShell
         bool debugMode() const { return _debugMode; }
 
     private:
+        SettingsManager(std::shared_ptr<KeyStore> keyStore, bool shareKeyStoreWithCrypt);
         void loadEnterprisePolicy();
 
         /**

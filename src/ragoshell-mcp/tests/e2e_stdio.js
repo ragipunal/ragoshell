@@ -113,7 +113,7 @@ async function main() {
         Array.from({ length: 25 }, (_, n) => ({ n, kind: n % 2 ? 'odd' : 'even', at: new Date(2024, 0, n + 1) })));
 
     const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rago-mcp-e2e-'));
-    const env = { ...process.env, RAGOSHELL_CONFIG_DIR: configDir };
+    const env = { ...process.env, RAGOSHELL_CONFIG_DIR: configDir, RAGOSHELL_KEYSTORE: 'file' };
     fs.writeFileSync(path.join(configDir, 'ragoshell.json'), JSON.stringify({
         version: '2.0',
         connections: [{
