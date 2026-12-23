@@ -10,7 +10,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizeAndValidateVersion, parseChangelog, readBrandDefaults } from './generate-releases-json.mjs';
+import {
+  normalizeAndValidateVersion,
+  parseChangelog,
+  readBrandDefaults,
+  summarizeChangelogRelease,
+  validateReleaseNotes,
+} from './generate-releases-json.mjs';
 
 const STRICT_RELEASE_TAG_RE =
   /^v(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?$/;
@@ -74,6 +80,7 @@ export function verifyReleaseTag(options = {}) {
       `Version ${isPrerelease ? `${version} (or ${baseVersion})` : version} not found in CHANGELOG. Add a "${brand.productName} ${baseVersion}" section before tagging.`
     );
   }
+  validateReleaseNotes({ en: summarizeChangelogRelease(matched) });
 
   return {
     tag: rawTag,

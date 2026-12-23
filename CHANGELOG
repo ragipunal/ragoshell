@@ -1,9 +1,15 @@
 RagoShell changelog
 ===================
 
+RagoShell 2.1.7
+---------------
+- Remove angle-bracket placeholder text from the 2.1.6 changelog notes that tripped the raw-HTML guard during
+  signed release manifest generation, and enforce release-notes validation in `ci/check-release-tag.mjs`
+  before 4-platform builds run
+
 RagoShell 2.1.6
 ---------------
-- Route `db.<collection>.count()` and `cursor.count()` / `cursor.size()` to the MongoDB `count` command instead
+- Route `db.collection.count()` and `cursor.count()` / `cursor.size()` to the MongoDB `count` command instead
   of `countDocuments()` so empty-filter counts return from collection metadata in O(1) instead of timing out on
   large collections, while `countDocuments()` keeps its exact aggregation count
 
