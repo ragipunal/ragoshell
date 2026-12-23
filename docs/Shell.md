@@ -35,7 +35,8 @@ ShellTabPage.qml
   text and the autocomplete lists.
 - `src/ragoshell/core/engine/ShellHost.cpp` is the hidden global `__host`. Reads that must follow the URI's
   read preference are driver calls (`find`, `aggregate`, `countDocuments`, `estimatedDocumentCount`,
-  `distinct`, `listCollections`, `listIndexes`). Everything else, writes included, is `runCommand`: the
+  `distinct`, `listCollections`, `listIndexes`). Everything else, `count` and writes included, is `runCommand` (so
+  `count` uses the primary on direct connections): the
   runtime builds the `insert` / `update` / `delete` / `findAndModify` / `createIndexes` commands and shapes
   the replies (`{acknowledged, insertedId}`, `{matchedCount, modifiedCount, upsertedId}`,
   `{deletedCount}`, bulk counts). A failure becomes a JavaScript `Error` with the server's `code`/`codeName`.
@@ -114,7 +115,9 @@ checks pieces with `new Function(src)`), so the whole script reports the error.
   is read or is the statement's value. `QueryCursor`: `sort`, `limit`, `skip`, `batchSize`, `hint`,
   `maxTimeMS`, `collation`, `count(applySkipLimit)`, `size`, `itcount`, `toArray`, `forEach`, `map`,
   `hasNext`, `next`, `close`, `explain`, `for...of`. `AggCursor`: `toArray`, `forEach`, `map`, `hasNext`,
-  `next`, `close`, `explain`. `find(query, projection)` takes a projection, not an options object.
+  `next`, `close`, `explain`. `find(query, projection)` takes a projection, not an options object. `count` and
+  `cursor.count()` send the `count` command (metadata for an empty filter; may be approximate after an unclean
+  shutdown or on sharded clusters); `countDocuments` is the exact aggregate count.
 - **Database:** `getSiblingDB`, `getCollection`, `runCommand`, `adminCommand`, `getCollectionNames` /
   `Infos`, `createCollection`, `createView`, `dropDatabase`, `stats`, `printCollectionStats`,
   `serverStatus`, `hostInfo`, `version`, `serverBuildInfo`, `currentOp`, `killOp`, `isMaster`, `hello`, the

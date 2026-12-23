@@ -427,7 +427,11 @@ TEST_F(ShellHostLiveTest, aggregate_count_distinct_and_listings)
     EXPECT_EQ(groups.property("length").toInt(), 3);
     EXPECT_TRUE(groups.property(0).property("n").toNumber() >= groups.property(1).property("n").toNumber());
 
-    EXPECT_GT(eval("__host.countDocuments('samples', 'restaurants', { cuisine: 'Italian' })").toNumber(), 0);
+    const double italianDocs = eval("__host.countDocuments('samples', 'restaurants', { cuisine: 'Italian' })").toNumber();
+    EXPECT_GT(italianDocs, 0);
+    EXPECT_EQ(eval("__host.count('samples', 'restaurants', { cuisine: 'Italian' })").toNumber(), italianDocs);
+    EXPECT_GT(eval("__host.count('samples', 'restaurants', {})").toNumber(), 0);
+    EXPECT_EQ(eval("__host.count('samples', 'restaurants', { cuisine: 'Italian' }, { limit: 2 })").toNumber(), 2);
     EXPECT_EQ(eval("__host.countDocuments('samples', 'restaurants', { cuisine: 'Italian' }, { limit: 2 })").toNumber(), 2);
     EXPECT_GT(eval("__host.estimatedDocumentCount('samples', 'restaurants')").toNumber(), 0);
     EXPECT_TRUE(eval("__host.distinct('samples', 'restaurants', 'cuisine').indexOf('Italian') >= 0").toBool());
@@ -622,6 +626,123 @@ TEST_F(ShellTransportTest, aggregation_distinct_count_indexes_explain_and_comple
     EXPECT_TRUE(completions.contains(QStringLiteral("db.products")));
     EXPECT_TRUE(completions.contains(QStringLiteral("db.customers")));
     EXPECT_TRUE(completions.contains(QStringLiteral("db.orders")));
+}
+
+namespace
+{
+    class RecordingDemoTransport final : public IMongoTransport
+    {
+    public:
+        InMemoryDemoTransport inner;
+        std::vector<QString> commands;
+
+        Result connect(const QString &ejsonSettings) override { return inner.connect(ejsonSettings); }
+        Result runCommand(const QString &database, const QString &ejsonCommand) override
+        {
+            commands.push_back(ejsonCommand);
+            return inner.runCommand(database, ejsonCommand);
+        }
+        Result listDatabases() override { return inner.listDatabases(); }
+        Result listCollections(const QString &database) override { return inner.listCollections(database); }
+        Result ping() override { return inner.ping(); }
+        Result killOp(const QString &ejsonFilter) override { return inner.killOp(ejsonFilter); }
+        void disconnect() override { inner.disconnect(); }
+        bool isLive() const override { return inner.isLive(); }
+    };
+}
+
+TEST(ShellCountTest, count_sends_the_count_command_and_countDocuments_an_aggregate)
+{
+    ensureApp();
+    RecordingDemoTransport transport;
+    ASSERT_TRUE(transport.connect(QStringLiteral("{}")).ok);
+    ConnectionSettings conn(true);
+    conn.setDefaultDatabase("catalog");
+    conn.setTransportKind("memory");
+    ScriptEngine shell(&conn, 10);
+    shell.setTransport(&transport);
+    shell.init("", "catalog");
+    ASSERT_FALSE(shell.failedScope()) << shell.lastInitError();
+
+    auto run = [&](const char *expr) -> int {
+        transport.commands.clear();
+        const MongoShellExecResult res = shell.exec(std::string("({ n: ") + expr + " })", "catalog");
+        EXPECT_FALSE(res.error()) << res.errorMessage();
+        EXPECT_EQ(res.results().size(), 1u);
+        if (res.results().empty() || res.results()[0].documents().empty())
+            return -1;
+        return res.results()[0].documents()[0]->bsonObj()["n"].get_int32().value;
+    };
+
+    auto firstKey = [](const bsoncxx::document::view doc) -> std::string {
+        auto it = doc.begin();
+        return it == doc.end() ? std::string{} : std::string(it->key());
+    };
+
+    auto findCommand = [&](const char *name) -> std::optional<bsoncxx::document::value> {
+        for (const QString &cmd : transport.commands) {
+            auto doc = bsoncxx::from_json(cmd.toStdString());
+            if (firstKey(doc.view()) == name)
+                return doc;
+        }
+        return std::nullopt;
+    };
+
+    EXPECT_EQ(run("db.products.count()"), 3);
+    {
+        const auto cmd = findCommand("count");
+        ASSERT_TRUE(cmd.has_value());
+        EXPECT_EQ(std::string(cmd->view()["count"].get_string().value), "products");
+        EXPECT_TRUE(cmd->view()["query"] && cmd->view()["query"].type() == bsoncxx::type::k_document);
+        ASSERT_TRUE(cmd->view()["maxTimeMS"]);
+        EXPECT_GT(cmd->view()["maxTimeMS"].get_int32().value, 0);
+        EXPECT_FALSE(findCommand("aggregate").has_value());
+    }
+
+    EXPECT_EQ(run("db.products.count({ price: { $gt: 50 } })"), 2);
+    {
+        const auto cmd = findCommand("count");
+        ASSERT_TRUE(cmd.has_value());
+        EXPECT_TRUE(cmd->view()["query"].get_document().value["price"]);
+    }
+
+    EXPECT_EQ(run("db.products.find({ price: { $gt: 50 } }).count()"), 2);
+    EXPECT_TRUE(findCommand("count").has_value());
+
+    EXPECT_EQ(run("db.products.find({}).limit(2).count(true)"), 2);
+    {
+        const auto cmd = findCommand("count");
+        ASSERT_TRUE(cmd.has_value());
+        ASSERT_TRUE(cmd->view()["limit"]);
+        EXPECT_EQ(cmd->view()["limit"].get_int64().value, 2);
+    }
+
+    EXPECT_EQ(run("db.products.find({}).limit(2).count()"), 3);
+    {
+        const auto cmd = findCommand("count");
+        ASSERT_TRUE(cmd.has_value());
+        EXPECT_FALSE(cmd->view()["limit"]);
+    }
+
+    run("db.products.find({}).maxTimeMS(1234).count()");
+    {
+        const auto cmd = findCommand("count");
+        ASSERT_TRUE(cmd.has_value());
+        ASSERT_TRUE(cmd->view()["maxTimeMS"]);
+        EXPECT_EQ(cmd->view()["maxTimeMS"].get_int32().value, 1234);
+    }
+
+    run("db.products.count({}, { maxTimeMS: 1234 })");
+    {
+        const auto cmd = findCommand("count");
+        ASSERT_TRUE(cmd.has_value());
+        ASSERT_TRUE(cmd->view()["maxTimeMS"]);
+        EXPECT_EQ(cmd->view()["maxTimeMS"].get_int32().value, 1234);
+    }
+
+    EXPECT_EQ(run("db.products.countDocuments({})"), 3);
+    EXPECT_TRUE(findCommand("aggregate").has_value());
+    EXPECT_FALSE(findCommand("count").has_value());
 }
 
 TEST_F(ShellTransportTest, int64_decimal128_and_dates_roundtrip_without_precision_loss)
@@ -827,6 +948,9 @@ TEST(ShellHostTransportSecurityTest, fail_closed_without_transport_and_schema_an
 
     EXPECT_DOUBLE_EQ(
         jsNumEngine.evaluate("__host.countDocuments('catalog', 'products', {}, { limit: Infinity, skip: NaN })").toNumber(),
+        3.0);
+    EXPECT_DOUBLE_EQ(
+        jsNumEngine.evaluate("__host.count('catalog', 'products', {}, { limit: Infinity, skip: NaN })").toNumber(),
         3.0);
 
     CredErrorMockTransport credMock;

@@ -1,6 +1,12 @@
 RagoShell changelog
 ===================
 
+RagoShell 2.1.6
+---------------
+- Route `db.<collection>.count()` and `cursor.count()` / `cursor.size()` to the MongoDB `count` command instead
+  of `countDocuments()` so empty-filter counts return from collection metadata in O(1) instead of timing out on
+  large collections, while `countDocuments()` keeps its exact aggregation count
+
 RagoShell 2.1.5
 ---------------
 - Prevent local test runs and temporary `RAGOSHELL_CONFIG_DIR` directories from leaking hashed entries into

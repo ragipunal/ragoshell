@@ -92,6 +92,19 @@ namespace RagoShell
             return std::chrono::milliseconds(doubleToInt64(v.toNumber(), 0));
         }
 
+        double replyCount(bsoncxx::document::view reply)
+        {
+            if (const auto nEl = reply["n"]) {
+                if (nEl.type() == bsoncxx::type::k_int32)
+                    return nEl.get_int32().value;
+                if (nEl.type() == bsoncxx::type::k_int64)
+                    return static_cast<double>(nEl.get_int64().value);
+                if (nEl.type() == bsoncxx::type::k_double)
+                    return nEl.get_double().value;
+            }
+            return 0.0;
+        }
+
         std::int64_t extractCursorId(bsoncxx::document::view cursorObj)
         {
             const auto idEl = cursorObj["id"];
@@ -972,18 +985,56 @@ namespace RagoShell
                 if (maxMs > 0)
                     cmd.append(kvp("maxTimeMS", maxMs));
                 const auto reply = runTransportCommand(db, cmd.view());
-                if (const auto nEl = reply.view()["n"]) {
-                    if (nEl.type() == bsoncxx::type::k_int32)
-                        return nEl.get_int32().value;
-                    if (nEl.type() == bsoncxx::type::k_int64)
-                        return static_cast<double>(nEl.get_int64().value);
-                    if (nEl.type() == bsoncxx::type::k_double)
-                        return nEl.get_double().value;
-                }
-                return 0.0;
+                return replyCount(reply.view());
             }
             return static_cast<double>(
                 client().database(db.toStdString()).collection(collection.toStdString()).estimated_document_count());
+        } catch (const std::exception &e) {
+            throwError(e);
+            return -1;
+        }
+    }
+
+    double ShellHost::count(const QString &db, const QString &collection, const QJSValue &filter,
+                            const QJSValue &options)
+    {
+        try {
+            const bsoncxx::document::value filterDoc = filterOrEmpty(_bson, filter);
+            basic::document cmd;
+            cmd.append(kvp("count", collection.toStdString()),
+                       kvp("query", filterDoc.view()));
+            if (has(options, "limit")) {
+                const double limNum = get(options, "limit").toNumber();
+                if (std::isfinite(limNum)) {
+                    const std::int64_t lim = doubleToInt64(limNum, 0);
+                    if (lim > 0)
+                        cmd.append(kvp("limit", lim));
+                }
+            }
+            if (has(options, "skip")) {
+                const std::int64_t sk = doubleToInt64(get(options, "skip").toNumber(), 0);
+                if (sk > 0)
+                    cmd.append(kvp("skip", sk));
+            }
+            if (has(options, "hint")) {
+                const QJSValue hint = get(options, "hint");
+                if (hint.isString())
+                    cmd.append(kvp("hint", hint.toString().toStdString()));
+                else
+                    cmd.append(kvp("hint", _bson.toDocument(hint)));
+            }
+            if (has(options, "collation"))
+                cmd.append(kvp("collation", _bson.toDocument(get(options, "collation"))));
+            const auto maxMs = has(options, "maxTimeMS")
+                ? millis(get(options, "maxTimeMS")) : defaultMaxTime();
+            const auto effectiveMaxMs = static_cast<std::int32_t>(
+                std::clamp<std::int64_t>(maxMs.count(), 0, INT32_MAX));
+            if (effectiveMaxMs > 0)
+                cmd.append(kvp("maxTimeMS", effectiveMaxMs));
+            const bsoncxx::document::value reply = _transport
+                ? runTransportCommand(db, cmd.view())
+                : client().database(db.toStdString()).run_command(cmd.view());
+            return replyCount(reply.view());
         } catch (const std::exception &e) {
             throwError(e);
             return -1;

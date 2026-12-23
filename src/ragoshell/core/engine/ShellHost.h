@@ -29,10 +29,11 @@ namespace RagoShell
     /// (BsonJsConverter), never as text. A failure becomes a JavaScript exception: an Error with the
     /// server's `code` and `codeName` when the server sent them.
     ///
-    /// Reads (find, aggregate, countDocuments, distinct, listCollections, listIndexes) use the
-    /// driver's own calls and so follow the read preference of the URI. Everything else, writes
-    /// included, goes through runCommand: the shell runtime builds the insert / update /
-    /// delete / findAndModify / createIndexes commands itself and shapes the replies.
+    /// Reads (find, aggregate, countDocuments, estimatedDocumentCount, distinct, listCollections,
+    /// listIndexes) use the driver's own calls and so follow the read preference of the URI.
+    /// Everything else, `count` and writes included, goes through runCommand: the shell runtime
+    /// builds the insert / update / delete / findAndModify / createIndexes commands itself and
+    /// shapes the replies.
     ///
     /// Use it on the thread of the engine.
     class ShellHost : public QObject
@@ -118,6 +119,9 @@ namespace RagoShell
         /// `options`: hint, limit, skip, maxTimeMS, collation.
         Q_INVOKABLE double countDocuments(const QString &db, const QString &collection, const QJSValue &filter,
                                           const QJSValue &options = QJSValue());
+        /// The legacy `count` command (O(1) metadata count for an empty filter). `options`: limit, skip, hint, maxTimeMS, collation.
+        Q_INVOKABLE double count(const QString &db, const QString &collection, const QJSValue &filter,
+                                 const QJSValue &options = QJSValue());
         Q_INVOKABLE double estimatedDocumentCount(const QString &db, const QString &collection);
         /// The distinct values as a JavaScript array.
         Q_INVOKABLE QJSValue distinct(const QString &db, const QString &collection, const QString &field,

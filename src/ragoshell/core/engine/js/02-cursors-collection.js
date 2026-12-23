@@ -36,7 +36,10 @@
         if (this._skip) opts.skip = this._skip;
         if (this._limit) opts.limit = this._limit;
       }
-      return host.countDocuments(this._dbName, this._collName, this._query, opts);
+      if (this._hint) opts.hint = this._hint;
+      if (this._maxTimeMS) opts.maxTimeMS = this._maxTimeMS;
+      if (this._collation) opts.collation = this._collation;
+      return host.count(this._dbName, this._collName, this._query, opts);
     }
     size() { return this.count(true); }
     itcount() {
@@ -226,7 +229,7 @@
         return docs.length > 0 ? docs[0] : null;
       },
       aggregate(p, o) { return new AggCursor(dbName, collName, p, o); },
-      count(q, o) { return host.countDocuments(dbName, collName, q || {}, o || {}); },
+      count(q, o) { return host.count(dbName, collName, q || {}, o || {}); },
       countDocuments(q, o) { return host.countDocuments(dbName, collName, q || {}, o || {}); },
       estimatedDocumentCount(o) { return host.estimatedDocumentCount(dbName, collName); },
       distinct(field, q, o) { return host.distinct(dbName, collName, String(field), q || {}, o || {}); },
